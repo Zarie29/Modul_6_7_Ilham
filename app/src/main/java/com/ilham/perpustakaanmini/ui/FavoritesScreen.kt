@@ -21,10 +21,12 @@ fun FavoritesScreen(
     onBookClick: (String) -> Unit,
     onRemoveFavorite: (String) -> Unit
 ) {
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
+
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
 
@@ -32,13 +34,16 @@ fun FavoritesScreen(
 
         if (favoriteBooks.isEmpty()) {
 
-            Text("Belum ada buku favorit. Tambahkan dari Katalog.")
+            Text(
+                "Belum ada buku favorit. Tambahkan dari Katalog."
+            )
 
         } else {
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+
                 items(
                     favoriteBooks,
                     key = { it.id }
@@ -47,12 +52,13 @@ fun FavoritesScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth()
                     ) {
+
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(12.dp)
                         ) {
 
                             Text(book.title)
+
                             Text("Penulis: ${book.author}")
 
                             Button(

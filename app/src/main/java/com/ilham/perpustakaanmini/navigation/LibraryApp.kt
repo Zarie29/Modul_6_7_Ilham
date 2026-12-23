@@ -1,33 +1,51 @@
 package com.ilham.perpustakaanmini.navigation
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavType
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-
+import com.ilham.perpustakaanmini.data.BookRepository
+import com.ilham.perpustakaanmini.data.local.LibraryDatabase
 import com.ilham.perpustakaanmini.ui.BookDetailScreen
+import com.ilham.perpustakaanmini.ui.BookFormScreen
 import com.ilham.perpustakaanmini.ui.BookListScreen
 import com.ilham.perpustakaanmini.ui.FavoritesScreen
 import com.ilham.perpustakaanmini.ui.HomeScreen
 import com.ilham.perpustakaanmini.viewmodel.LibraryViewModel
+import com.ilham.perpustakaanmini.viewmodel.LibraryViewModelFactory
+
+// MODUL 6
+import com.ilham.perpustakaanmini.data.remote.RemoteCatalogRepository
+import com.ilham.perpustakaanmini.ui.OnlineCatalogScreen
+import com.ilham.perpustakaanmini.ui.OnlineBookDetailScreen
+import com.ilham.perpustakaanmini.viewmodel.OnlineCatalogViewModel
+import com.ilham.perpustakaanmini.viewmodel.OnlineCatalogViewModelFactory
 
 private const val HOME = "home"
 private const val CATALOG = "catalog"
 private const val FAVORITES = "favorites"
 private const val DETAIL = "detail/{bookId}"
+private const val FORM = "form?bookId={bookId}"
+
+// MODUL 6
+private const val ONLINE = "online"
+private const val ONLINE_DETAIL = "online-detail/{workId}"
 
 private data class MainTab(
     val route: String,
@@ -38,182 +56,205 @@ private data class MainTab(
 private val mainTabs = listOf(
     MainTab(HOME, "Beranda", "B"),
     MainTab(CATALOG, "Katalog", "K"),
-    MainTab(FAVORITES, "Favorit", "F")
+    MainTab(FAVORITES, "Favorit", "F"),
+    MainTab(ONLINE, "Online", "O")
 )
 
 @Composable
-fun LibraryApp(
-    libraryViewModel: LibraryViewModel = viewModel()
-) {
+fun LibraryApp() {
+    val appContext = LocalContext.current.applicationContext
 
-    val state by libraryViewModel.uiState
-        .collectAsStateWithLifecycle()
+    val repository = remember(appContext) {
+        BookRepository(
+            LibraryDatabase.getInstance(appContext).bookDao()
+        )
+    }
+
+    val vm: LibraryViewModel = viewModel(
+        factory = LibraryViewModelFactory(repository)
+    )
+
+    val state by vm.uiState.collectAsStateWithLifecycle()
+
+    // MODUL 6
+    val remoteRepository = remember {
+        RemoteCatalogRepository.create()
+    }
+
+    val onlineVm: OnlineCatalogViewModel = viewModel(
+        factory = OnlineCatalogViewModelFactory(remoteRepository)
+    )
+
+    val onlineState by onlineVm.uiState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
 
-    val backStackEntry by
-    navController.currentBackStackEntryAsState()
-
-    val currentRoute =
-        backStackEntry?.destination?.route
-
-    // Fungsi navigasi bottom navigation
-    fun navigateToTab(route: String) {
-
+    fun navigateTab(route: String) {
         navController.navigate(route) {
-
-            popUpTo(
-                navController.graph.findStartDestination().id
-            ) {
+            popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
             }
-
             launchSingleTop = true
             restoreState = true
         }
     }
 
-    Scaffold(
-
-        bottomBar = {
-
-            if (mainTabs.any {
-                    it.route == currentRoute
-                }
-            ) {
-
+    MaterialTheme {
+        Scaffold(bottomBar = {
+            if (mainTabs.any { it.route == currentRoute }) {
                 NavigationBar {
-
                     mainTabs.forEach { tab ->
-
                         NavigationBarItem(
                             selected = currentRoute == tab.route,
-
-                            onClick = {
-                                navigateToTab(tab.route)
-                            },
-
-                            icon = {
-                                Text(tab.marker)
-                            },
-
-                            label = {
-                                Text(tab.label)
-                            }
+                            onClick = { navigateTab(tab.route) },
+                            icon = { Text(tab.marker) },
+                            label = { Text(tab.label) }
                         )
                     }
                 }
             }
-        }
+        }) { innerPadding ->
 
-    ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = HOME,
+                modifier = Modifier.padding(innerPadding)
+            ) {
 
-        NavHost(
-            navController = navController,
-            startDestination = HOME,
-            modifier = Modifier.padding(innerPadding)
-        ) {
+                composable(HOME) {
+                    HomeScreen(
+                        totalBooks = state.books.size,
+                        totalFavorites = state.favoriteBooks.size,
+                        onOpenCatalog = { navigateTab(CATALOG) },
+                        onAddBook = { navController.navigate("form") },
+                        onSeedDemo = vm::loadDemoBooks
+                    )
+                }
 
-            // Halaman Beranda
-            composable(HOME) {
+                composable(CATALOG) {
+                    BookListScreen(
+                        books = state.visibleBooks,
+                        searchQuery = state.searchQuery,
+                        favoriteIds = state.favoriteIds,
+                        onQueryChange = vm::updateSearchQuery,
+                        onBookClick = {
+                            navController.navigate("detail/$it")
+                        },
+                        onToggleFavorite = vm::toggleFavorite,
+                        onAddBook = {
+                            navController.navigate("form")
+                        }
+                    )
+                }
 
-                HomeScreen(
-                    totalBooks = state.books.size,
+                composable(FAVORITES) {
+                    FavoritesScreen(
+                        favoriteBooks = state.favoriteBooks,
+                        onBookClick = {
+                            navController.navigate("detail/$it")
+                        },
+                        onRemoveFavorite = vm::toggleFavorite
+                    )
+                }
 
-                    totalFavorites =
-                        state.favoriteBooks.size,
+                // MODUL 6: Katalog Online
+                composable(ONLINE) {
+                    OnlineCatalogScreen(
+                        state = onlineState,
+                        onQueryChange = onlineVm::updateQuery,
+                        onSearch = onlineVm::searchBooks,
+                        onBookClick = {
+                            navController.navigate("online-detail/$it")
+                        }
+                    )
+                }
 
-                    onOpenCatalog = {
-                        navigateToTab(CATALOG)
-                    },
-
-                    onOpenFavorites = {
-                        navigateToTab(FAVORITES)
-                    }
-                )
-            }
-
-            // Halaman Katalog
-            composable(CATALOG) {
-
-                BookListScreen(
-
-                    books = state.visibleBooks,
-
-                    searchQuery = state.searchQuery,
-
-                    favoriteIds = state.favoriteIds,
-
-                    // Status filter H2
-                    onlyAvailable = state.onlyAvailable,
-
-                    onQueryChange =
-                        libraryViewModel::updateSearchQuery,
-
-                    onBookClick = { id ->
-                        navController.navigate("detail/$id")
-                    },
-
-                    onToggleFavorite =
-                        libraryViewModel::toggleFavorite,
-
-                    // Menghubungkan Checkbox dengan ViewModel
-                    onToggleAvailableFilter =
-                        libraryViewModel::toggleAvailableFilter
-                )
-            }
-
-            // Halaman Favorit
-            composable(FAVORITES) {
-
-                FavoritesScreen(
-
-                    favoriteBooks = state.favoriteBooks,
-
-                    onBookClick = { id ->
-                        navController.navigate("detail/$id")
-                    },
-
-                    onRemoveFavorite =
-                        libraryViewModel::toggleFavorite
-                )
-            }
-
-            // Halaman Detail Buku
-            composable(
-                route = DETAIL,
-
-                arguments = listOf(
-                    navArgument("bookId") {
+                // MODUL 6: Detail Buku Online
+                composable(
+                    ONLINE_DETAIL,
+                    arguments = listOf(navArgument("workId") {
                         type = NavType.StringType
-                    }
-                )
+                    })
+                ) { entry ->
 
-            ) { entry ->
-
-                val id =
-                    entry.arguments?.getString("bookId")
-
-                val book =
-                    state.books.firstOrNull {
-                        it.id == id
+                    val workId = entry.arguments?.getString("workId")
+                    val selected = onlineState.books.firstOrNull {
+                        it.workId == workId
                     }
 
-                BookDetailScreen(
+                    OnlineBookDetailScreen(
+                        book = selected,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
 
-                    book = book,
+                // Detail buku lokal
+                composable(
+                    DETAIL,
+                    arguments = listOf(navArgument("bookId") {
+                        type = NavType.StringType
+                    })
+                ) { entry ->
 
-                    isFavorite =
-                        book != null &&
+                    val bookId = entry.arguments?.getString("bookId")
+                    val book = state.books.firstOrNull {
+                        it.id == bookId
+                    }
+
+                    BookDetailScreen(
+                        book = book,
+                        isFavorite = book != null &&
                                 book.id in state.favoriteIds,
+                        onBack = { navController.popBackStack() },
+                        onEdit = {
+                            navController.navigate("form?bookId=$it")
+                        },
+                        onDelete = {
+                            vm.deleteBook(it)
+                            navController.popBackStack()
+                        },
+                        onToggleFavorite = vm::toggleFavorite
+                    )
+                }
 
-                    onBack = {
-                        navController.popBackStack()
-                    },
+                // Form tambah dan edit buku
+                composable(
+                    FORM,
+                    arguments = listOf(navArgument("bookId") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    })
+                ) { entry ->
 
-                    onToggleFavorite =
-                        libraryViewModel::toggleFavorite
-                )
+                    val bookId = entry.arguments
+                        ?.getString("bookId").orEmpty()
+
+                    val selected = state.books.firstOrNull {
+                        it.id == bookId
+                    }
+
+                    if (bookId.isNotEmpty() && selected == null) {
+                        Text(
+                            if (state.isLoading)
+                                "Memuat buku..."
+                            else
+                                "Buku tidak ditemukan"
+                        )
+                    } else {
+                        BookFormScreen(
+                            book = selected,
+                            onSave = {
+                                vm.saveBook(it)
+                                navController.popBackStack()
+                            },
+                            onCancel = {
+                                navController.popBackStack()
+                            }
+                        )
+                    }
+                }
             }
         }
     }

@@ -2,53 +2,84 @@ package com.ilham.perpustakaanmini.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+
 import com.ilham.perpustakaanmini.data.BookRepository
+import com.ilham.perpustakaanmini.data.local.toBook
+import com.ilham.perpustakaanmini.model.Book
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class LibraryViewModel : ViewModel() {
+class LibraryViewModel(
+    private val repository: BookRepository
+) : ViewModel() {
 
-    private val repository = BookRepository()
-
-    private val _uiState = MutableStateFlow(
-        LibraryUiState(
-            books = repository.getAllBooks()
-        )
-    )
+    private val _uiState =
+        MutableStateFlow(LibraryUiState())
 
     val uiState: StateFlow<LibraryUiState> =
         _uiState.asStateFlow()
 
-    // Mengubah kata kunci pencarian
-    fun updateSearchQuery(query: String) {
-        _uiState.update { current ->
-            current.copy(searchQuery = query)
-        }
-    }
+    init {
+        viewModelScope.launch {
 
-    // Menambah atau menghapus buku dari favorit
-    fun toggleFavorite(bookId: String) {
-        _uiState.update { current ->
+            repository.books.collect { entities ->
 
-            val nextIds =
-                if (bookId in current.favoriteIds) {
-                    current.favoriteIds - bookId
-                } else {
-                    current.favoriteIds + bookId
+                _uiState.update { previous ->
+
+                    previous.copy(
+
+                        books = entities.map {
+                            it.toBook()
+                        },
+
+                        favoriteIds = entities
+                            .filter { it.isFavorite }
+                            .map { it.id }
+                            .toSet(),
+
+                        isLoading = false
+                    )
                 }
-
-            current.copy(favoriteIds = nextIds)
+            }
         }
     }
 
-    // Mengaktifkan dan menonaktifkan filter stok
-    fun toggleAvailableFilter() {
-        _uiState.update { current ->
-            current.copy(
-                onlyAvailable = !current.onlyAvailable
-            )
+    fun updateSearchQuery(query: String) {
+
+        _uiState.update {
+            it.copy(searchQuery = query)
+        }
+    }
+
+    fun saveBook(book: Book) {
+
+        viewModelScope.launch {
+            repository.save(book)
+        }
+    }
+
+    fun deleteBook(id: String) {
+
+        viewModelScope.launch {
+            repository.delete(id)
+        }
+    }
+
+    fun toggleFavorite(id: String) {
+
+        viewModelScope.launch {
+            repository.toggleFavorite(id)
+        }
+    }
+
+    fun loadDemoBooks() {
+
+        viewModelScope.launch {
+            repository.seedDemoBooks()
         }
     }
 }
